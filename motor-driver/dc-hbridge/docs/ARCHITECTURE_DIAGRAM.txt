@@ -1,0 +1,216 @@
+╔════════════════════════════════════════════════════════════════════╗
+║       STM32F103 Motor Sürücü Yazılımı - Mimari Diyagramı        ║
+╚════════════════════════════════════════════════════════════════════╝
+
+┌──────────────────────────────────────────────────────────────────┐
+│                    AKS (Ana Kontrol Sistemi)                      │
+│                    (UART @ 115200 bps)                            │
+│                          (Bilgisayar/ARM)                         │
+└────────────────────────┬─────────────────────────────────────────┘
+                         │
+                    UART TX/RX
+                         │
+┌────────────────────────▼─────────────────────────────────────────┐
+│              STM32F103C8T6A (Blue Pill)                           │
+│  ┌──────────────────────────────────────────────────────────┐   │
+│  │              USART1 (PA9/PA10)                           │   │
+│  │              ├─ RX Buffer (64 byte)                      │   │
+│  │              └─ TX Buffer (32 byte)                      │   │
+│  └────────────────────┬─────────────────────────────────────┘   │
+│                       │                                          │
+│  ┌────────────────────▼─────────────────────────────────────┐   │
+│  │         COMMUNICATION LAYER (communication.c)            │   │
+│  │  ┌────────────────────────────────────────────────────┐ │   │
+│  │  │ COMM_ParseData()                                   │ │   │
+│  │  │  • $SPEED,XXX* → CMD_SPEED                         │ │   │
+│  │  │  • $DIR,FWD/REV/BRK* → CMD_DIRECTION              │ │   │
+│  │  │  • $STATUS* → CMD_STATUS                           │ │   │
+│  │  │  • $ESTOP* → CMD_EMERGENCY                         │ │   │
+│  │  └─────────────┬──────────────────────────────────────┘ │   │
+│  │                │                                         │   │
+│  │  ┌─────────────▼──────────────────────────────────────┐ │   │
+│  │  │ COMM_HandleCommand()                               │ │   │
+│  │  │  └─→ Motor_SetSpeed() / Motor_SetDirection()       │ │   │
+│  │  └─────────────┬──────────────────────────────────────┘ │   │
+│  │                │                                         │   │
+│  │  ┌─────────────▼──────────────────────────────────────┐ │   │
+│  │  │ COMM_Process()                                      │ │   │
+│  │  │  ├─ Motor_Watchdog_Check()                          │ │   │
+│  │  │  │  └─ 500ms timeout → Motor_EmergencyStop()        │ │   │
+│  │  │  └─ COMM_SendStatus() / COMM_SendError()            │ │   │
+│  │  └──────────────────────────────────────────────────────┘ │   │
+│  └──────────────────┬──────────────────────────────────────────┘   │
+│                     │                                              │
+│  ┌──────────────────▼──────────────────────────────────────────┐   │
+│  │         MOTOR DRIVER LAYER (motor_driver.c)                │   │
+│  │  ┌──────────────────────────────────────────────────────┐  │   │
+│  │  │ Motor_State                                          │  │   │
+│  │  │  ├─ pwm_value (0-1000)                               │  │   │
+│  │  │  ├─ direction (FWD/REV/BRK)                          │  │   │
+│  │  │  ├─ is_running (0/1)                                 │  │   │
+│  │  │  ├─ is_fault (0/1)                                   │  │   │
+│  │  │  └─ current_ma (optional)                            │  │   │
+│  │  └──────────┬───────────────────────────────────────────┘  │   │
+│  │             │                                              │   │
+│  │  ┌──────────▼───────────────────────────────────────────┐  │   │
+│  │  │ Motor_SetSpeed(speed: 0-1000)                        │  │   │
+│  │  │  └─→ Motor_UpdatePWM()                               │  │   │
+│  │  │       ├─ Calculate: CCR = (speed × 1125) / 1000      │  │   │
+│  │  │       └─ HAL_TIM_SET_COMPARE(TIM1, CH1, CCR)         │  │   │
+│  │  └──────────────────────────────────────────────────────┘  │   │
+│  │                                                             │   │
+│  │  ┌──────────────────────────────────────────────────────┐  │   │
+│  │  │ Motor_SetDirection(FORWARD/REVERSE/BRAKE)            │  │   │
+│  │  │  └─→ Motor_UpdateDirection()                         │  │   │
+│  │  │       ├─ FWD:  IN1=1, IN2=0                          │  │   │
+│  │  │       ├─ REV:  IN1=0, IN2=1                          │  │   │
+│  │  │       └─ BRK:  IN1=1, IN2=1                          │  │   │
+│  │  │            (H-Bridge'in her iki bacağı aktif)        │  │   │
+│  │  └──────────────────────────────────────────────────────┘  │   │
+│  │                                                             │   │
+│  │  ┌──────────────────────────────────────────────────────┐  │   │
+│  │  │ Motor_EmergencyStop()                                │  │   │
+│  │  │  ├─ Motor_SetSpeed(0)                                │  │   │
+│  │  │  ├─ Motor_SetDirection(BRAKE)                        │  │   │
+│  │  │  ├─ is_fault = 1                                     │  │   │
+│  │  │  └─ Status_LED = OFF                                 │  │   │
+│  │  └──────────────────────────────────────────────────────┘  │   │
+│  └──────────────────┬──────────────────────────────────────────┘   │
+│                     │                                              │
+└─────────────────────┼──────────────────────────────────────────────┘
+                      │
+                 GPIO & PWM
+                      │
+      ┌───────────────┼───────────────┬──────────────┐
+      │               │               │              │
+   PA8 PWM         PA0 IN1          PA1 IN2       PA3 LED
+   (TIM1_CH1)     (Forward)       (Reverse)    (Status)
+      │               │               │              │
+      ▼               ▼               ▼              ▼
+   ┌─────────────────────────────────────────┐   [LED]
+   │     H-Bridge (L298N / BTS7960)          │
+   │  ┌─────────────────────────────────┐    │
+   │  │ Enable (PWM) → Motor Speed      │    │
+   │  │ IN1, IN2 → Motor Direction      │    │
+   │  │         & Braking              │    │
+   │  └──────┬──────────────────────────┘    │
+   └─────────┼──────────────────────────────┘
+             │
+          12-24V
+          Battery
+             │
+             ▼
+        [DC Motor]
+        (Rotates)
+
+
+╔════════════════════════════════════════════════════════════════════╗
+║                     DATı AKIŞ ÖRNEĞI                              ║
+╚════════════════════════════════════════════════════════════════════╝
+
+Senaryo: AKS "Motoru %75 hızda ileri döndür" komutu gönder
+
+1. AKS → STM32 (UART):
+   "$SPEED,750*\r\n"
+   "$DIR,FWD*\r\n"
+
+2. STM32 Alma (RX Interrupt):
+   HAL_UART_RxCpltCallback()
+   ├─ Buffer'a 'S' ekle
+   ├─ Buffer'a 'P' ekle
+   ├─ ... devam ...
+   ├─ '*' gelene kadar okumayı devam et
+   └─ COMM_ParseData() çağır
+
+3. Komut Ayrıştırma:
+   COMM_ParseData(buffer, len)
+   ├─ "$SPEED,750*" → CMD_SPEED, speed=750
+   └─ COMM_HandleCommand(cmd)
+      └─ Motor_SetSpeed(750)
+
+4. PWM Güncelleme:
+   Motor_SetSpeed(750)
+   ├─ motor_state.pwm_value = 750
+   ├─ motor_state.is_running = 1
+   └─ Motor_UpdatePWM()
+      ├─ ccr_value = (750 × 1125) / 1000 = 843.75
+      └─ TIM1→CCR1 = 843
+         (Bu, PA8'de %75 duty cycle'ı sağlar)
+
+5. Yön Güncelleme:
+   "$DIR,FWD*" geldiğinde:
+   ├─ COMM_ParseData() → CMD_DIRECTION, direction=FORWARD
+   └─ Motor_SetDirection(MOTOR_FORWARD)
+      ├─ motor_state.direction = FORWARD
+      └─ Motor_UpdateDirection()
+         ├─ PA0 (IN1) = HIGH  (1)
+         └─ PA1 (IN2) = LOW   (0)
+
+6. H-Bridge İçinde (L298N):
+   IN1=1, IN2=0 → Akım yönü "İleri"
+   PWM (PA8) = 843 (75%)
+   → Motor Output: 75% gücünde İLERİ dönüş
+
+7. Motor Durumu Sorgusu:
+   AKS: "$STATUS*"
+   STM32 Cevap: "$STATUS,PWM:750,DIR:0,RUN:1,FAULT:0*"
+
+8. Watchdog (Sinyal Kaybı):
+   500ms komut gelmezse:
+   ├─ Motor_Watchdog_Check() timeout algılar
+   └─ Motor_EmergencyStop()
+      ├─ Motor_SetSpeed(0)
+      ├─ Motor_SetDirection(BRAKE)
+      ├─ motor_state.is_fault = 1
+      └─ Status_LED OFF
+
+
+╔════════════════════════════════════════════════════════════════════╗
+║            ACIL STOP BUTONU AKIŞ DİYAGRAMI                        ║
+╚════════════════════════════════════════════════════════════════════╝
+
+Normal Durum:
+    PA2 = HIGH (Düğme basılmamış)
+    │
+    ├─→ Motor_CheckEmergencyButton()
+    │   └─→ if (GPIO_ReadPin(PA2) == RESET) { STOP }
+    │       (Hiçbir şey olmaz)
+    │
+    └─→ Motor çalışmaya devam
+
+Düğme Basılı:
+    PA2 = LOW (0V - Düğme GND'ye bağlı)
+    │
+    ├─→ Motor_CheckEmergencyButton()
+    │   └─→ if (GPIO_ReadPin(PA2) == RESET) { TRUE }
+    │
+    ├─→ Motor_EmergencyStop()
+    │   ├─ PWM = 0
+    │   ├─ Dir = BRAKE
+    │   ├─ fault flag = 1
+    │   └─ LED OFF
+    │
+    └─→ Motor derhal durur
+
+
+╔════════════════════════════════════════════════════════════════════╗
+║               HABERLEŞİME PROTOKOLÜ ÖRNEĞİ                       ║
+╚════════════════════════════════════════════════════════════════════╝
+
+AKS → STM32:
+┌──────────────────────────────────────────────────────────────────┐
+│ $SPEED,500*        → Hız %50 yap                                 │
+│ $DIR,FWD*         → İleri dön                                     │
+│ $DIR,REV*         → Geri dön                                      │
+│ $DIR,BRK*         → Fren yap                                      │
+│ $STATUS*          → Durum sor                                     │
+│ $ESTOP*           → Acil stop                                     │
+└──────────────────────────────────────────────────────────────────┘
+
+STM32 → AKS:
+┌──────────────────────────────────────────────────────────────────┐
+│ $STATUS,PWM:500,DIR:0,RUN:1,FAULT:0*                            │
+│ $ERROR,INVALID_COMMAND*                                          │
+│ $ERROR,EMERGENCY_STOP_ACTIVATED*                                 │
+│ $ERROR,COMMAND_TIMEOUT*                                          │
+└──────────────────────────────────────────────────────────────────┘

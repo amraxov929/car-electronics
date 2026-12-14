@@ -1,0 +1,308 @@
+╔════════════════════════════════════════════════════════════════════╗
+║     STM32CubeMX ve Motor Sürücü Kodu - ENTEGRASYON REHBERI        ║
+╚════════════════════════════════════════════════════════════════════╝
+
+Bu rehber, STM32CubeMX tarafından üretilen kodun nasıl
+entegre edileceğini adım adım açıklar.
+
+═════════════════════════════════════════════════════════════════════
+
+ADIM 1: STM32CubeMX PROJE HAZIRLIĞI
+═════════════════════════════════════════════════════════════════════
+
+1. STM32CubeMX'i Aç → Yeni Proje (STM32F103C8T6A seç)
+
+2. PINCONFIGURATION (Pin Ayarları):
+   
+   Analog Pins (LQFP48 paket):
+   ├─ PA0:  GPIO_Output    (Motor IN1)
+   ├─ PA1:  GPIO_Output    (Motor IN2)
+   ├─ PA2:  GPIO_Input     (Emergency Stop Button)
+   ├─ PA3:  GPIO_Output    (Status LED)
+   ├─ PA4:  ADC1_IN4       (Current Sensing - İsteğe bağlı)
+   ├─ PA8:  AF_PP          (TIM1_CH1 - PWM Çıkışı)
+   ├─ PA9:  AF_PP          (USART1_TX)
+   ├─ PA10: AF_Input       (USART1_RX)
+   └─ GND:  GND (2 pin en az)
+      3.3V: 3.3V (1 pin)
+
+3. CLOCK CONFIGURATION:
+   
+   HSE (External High Speed):
+   ├─ Input Frequency: 8 MHz
+   ├─ PLL Multiplier: ×9 → 72 MHz
+   └─ SYSCLK Source: PLLCLK
+
+4. TIMER CONFIGURATION (TIM1):
+   
+   Mode: PWM Generation
+   ├─ Channel 1: PA8 (Alternate Function Push Pull)
+   ├─ Prescaler: 4
+   ├─ Counter Period (ARR): 1125
+   │  (Bu 72 MHz / 4 / 1125 = 16 kHz PWM frekansı verir)
+   ├─ Pulse: 0 (başlangıçta 0 = motor duruş)
+   ├─ Dead Time: 100 ns
+   └─ Auto-Reload Preload: Enabled
+
+5. USART CONFIGURATION (USART1):
+   
+   Mode: Asynchronous
+   ├─ Baud Rate: 115200
+   ├─ Data Bits: 8
+   ├─ Parity: None
+   ├─ Stop Bits: 1
+   ├─ Flow Control: None
+   ├─ DMA Requests
+   │  ├─ RX: DMA1 Channel 5
+   │  └─ TX: Disabled (polling kullanacağız)
+   └─ NVIC Settings
+      └─ USART1 global interrupt: Enabled
+
+6. ADC CONFIGURATION (İsteğe bağlı - Akım Ölçme için):
+   
+   Channel List:
+   ├─ IN4 (PA4): Current Sensing
+   ├─ Scan Conversion Mode: Enabled
+   ├─ Continuous Conversion Mode: Enabled
+   └─ DMA: Enabled (DMA1 Channel 1)
+
+7. NVIC SETTINGS:
+   
+   Interrupt Table:
+   ├─ TIM1 Update Interrupt: Enabled
+   ├─ TIM1 Capture Compare Interrupt: Enabled
+   ├─ USART1 Global Interrupt: Enabled
+   └─ DMA1 Channel 1 (ADC) Global Interrupt: Enabled
+
+8. CODE GENERATION:
+   
+   ├─ Project name: "MotorDriver_STM32F103"
+   ├─ Target Toolchain: STM32CubeIDE
+   ├─ Minimum HAL: Enabled
+   ├─ Copy only necessary library files: Enabled
+   ├─ Use Low Layer (LL) Drivers: Disabled
+   └─ Generate → OK
+
+═════════════════════════════════════════════════════════════════════
+
+ADIM 2: DOSYA YAPISI OLUŞTUR
+═════════════════════════════════════════════════════════════════════
+
+STM32CubeIDE açtığında proje şöyle görünmeli:
+
+MotorDriver_STM32F103/
+├─ Core/
+│  ├─ Inc/
+│  │  ├─ main.h
+│  │  └─ stm32f1xx_it.h
+│  └─ Src/
+│     ├─ main.c          ← BU DOSYAYIA EKLE
+│     ├─ stm32f1xx_it.c  ← INTERRUPT CALLBACKS BURASI
+│     └─ system_stm32f1xx.c
+├─ Drivers/
+│  └─ (HAL Driver'lar)
+└─ .mxproject
+
+Yeni Dosyalar Ekle:
+
+Core/Inc/ klasörüne ekle:
+   ├─ motor_driver.h
+   └─ communication.h
+
+Core/Src/ klasörüne ekle:
+   ├─ motor_driver.c
+   └─ communication.c
+
+═════════════════════════════════════════════════════════════════════
+
+ADIM 3: main.h DOSYASINA EKLE
+═════════════════════════════════════════════════════════════════════
+
+// main.h dosyasının sonuna ekle:
+
+#ifndef __MAIN_H
+#define __MAIN_H
+
+/* ... (mevcut kodlar) ... */
+
+/* Include custom headers */
+#include "motor_driver.h"
+#include "communication.h"
+
+extern TIM_HandleTypeDef htim1;
+extern UART_HandleTypeDef huart1;
+
+#endif /* __MAIN_H */
+
+═════════════════════════════════════════════════════════════════════
+
+ADIM 4: main.c DOSYASINDA BAŞLATMA
+═════════════════════════════════════════════════════════════════════
+
+// main.c dosyasında int main(void) fonksiyonunu bul
+
+int main(void) {
+    HAL_Init();
+    SystemClock_Config();
+    MX_GPIO_Init();
+    MX_DMA_Init();
+    MX_USART1_UART_Init();
+    MX_TIM1_Init();
+    MX_ADC1_Init();     // İsteğe bağlı
+    
+    /* Örnek: HAL_NVIC_SetPriority(USART1_IRQn, 0, 0); */
+    
+    /* ════════════════════════════════════════ */
+    /* YENİ KOD BAŞLANGIÇ - MOTOR SÜRÜCÜ      */
+    /* ════════════════════════════════════════ */
+    
+    // Motor sürücüsünü başlat
+    Motor_Init(&htim1);
+    
+    // Haberleşme (UART) başlat
+    COMM_Init(&huart1);
+    
+    // Başlangıçta motor fren durumunda olsun
+    Motor_SetDirection(MOTOR_BRAKE);
+    Motor_SetSpeed(0);
+    
+    /* ════════════════════════════════════════ */
+    /* YENİ KOD SONU                           */
+    /* ════════════════════════════════════════ */
+    
+    while (1) {
+        /* ════════════════════════════════════════ */
+        /* YENİ KOD BAŞLANGIÇ - MAIN LOOP         */
+        /* ════════════════════════════════════════ */
+        
+        // Haberleşme işlemlerini (timeout, watchdog) yap
+        COMM_Process();
+        
+        // Acil Stop butonunu kontrol et
+        Motor_CheckEmergencyButton();
+        
+        // Status LED'i kontrol et
+        if (Motor_IsFault()) {
+            // Hata LED'i yanıp sönsün
+            static uint32_t blink_timer = 0;
+            if (HAL_GetTick() - blink_timer > 200) {
+                HAL_GPIO_TogglePin(STATUS_LED_PORT, STATUS_LED_PIN);
+                blink_timer = HAL_GetTick();
+            }
+        } else {
+            // Normal durum LED'i sabit yak
+            HAL_GPIO_WritePin(STATUS_LED_PORT, STATUS_LED_PIN, GPIO_PIN_SET);
+        }
+        
+        HAL_Delay(10);  // 10ms işlem hızı yeterli
+        
+        /* ════════════════════════════════════════ */
+        /* YENİ KOD SONU                           */
+        /* ════════════════════════════════════════ */
+    }
+}
+
+═════════════════════════════════════════════════════════════════════
+
+ADIM 5: stm32f1xx_it.c DOSYASINA EKLE
+═════════════════════════════════════════════════════════════════════
+
+// stm32f1xx_it.c dosyasında interrupt handler'ları bul
+
+// USART1 Interrupt Handler (önceden var)
+void USART1_IRQHandler(void) {
+    HAL_UART_IRQHandler(&huart1);
+}
+
+// HAL UART Receive Callback
+// (communication.c dosyasında tanımlanmış)
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+    // Bu fonksiyon communication.c'de zaten var
+    // Yine de yapı denetlendiğini kontrol et
+}
+
+// TIM1 Interrupts (İsteğe bağlı, PWM timing için)
+void TIM1_UP_IRQHandler(void) {
+    HAL_TIM_IRQHandler(&htim1);
+}
+
+void TIM1_CC_IRQHandler(void) {
+    HAL_TIM_IRQHandler(&htim1);
+}
+
+═════════════════════════════════════════════════════════════════════
+
+ADIM 6: DERLEMEVİ KONTROL ET
+═════════════════════════════════════════════════════════════════════
+
+STM32CubeIDE'de:
+1. Project → Clean
+2. Project → Build All
+3. Hatalar var mı kontrol et
+
+Yaygın Hatalar:
+
+❌ Hata: "motor_driver.h: No such file or directory"
+✓ Çözüm: Include Paths'e ekle:
+   Project Properties → C/C++ General → Paths and Symbols
+   → "Includes" → Add → ${workspace_loc:/MotorDriver_STM32F103/Core/Inc}
+
+❌ Hata: "Undefined reference to `Motor_Init'"
+✓ Çözüm: motor_driver.c ve communication.c'nin Src/ klasöründe olduğunu kontrol et
+
+❌ Hata: "'htim1' was not declared in this scope"
+✓ Çözüm: stm32f1xx_hal_conf.h'de TIM1 etkinleştirildiğini kontrol et
+
+═════════════════════════════════════════════════════════════════════
+
+ADIM 7: STM32F103C8T6A'YA UPLOAD ET
+═════════════════════════════════════════════════════════════════════
+
+1. STM32'yi USB kablosu ile bilgisayara bağla
+   (Not: Tekrar ediyorum, Blue Pill genellikle USB'de kendiliğinden)
+
+2. STM32CubeIDE'de:
+   Run → Run as → STM32 MCU Application
+
+3. ATAU komut satırında:
+   $ openocd -f interface/stlink-v2.cfg -f target/stm32f1x.cfg
+   (ayrı terminalden)
+   
+   Başka terminalden:
+   $ arm-none-eabi-gdb build/MotorDriver_STM32F103.elf
+   (gdb) target remote localhost:3333
+   (gdb) load
+   (gdb) c
+
+═════════════════════════════════════════════════════════════════════
+
+ADIM 8: SERİ MONITOR'DE TEST ET
+═════════════════════════════════════════════════════════════════════
+
+Putty veya benzer bir seri terminal aç:
+   Port: COM3 (veya COMx - Windows)
+   Baud Rate: 115200
+   Data Bits: 8, Stop Bits: 1, Parity: None
+
+Test komutları:
+   $SPEED,300*      ← Motor %30 hız ile başlasın
+   $STATUS*         ← Durum sor
+   $DIR,FWD*        ← İleri git
+   $DIR,REV*        ← Geri git
+   $DIR,BRK*        ← Fren yap
+   $SPEED,0*        ← Dur
+   $ESTOP*          ← Acil Stop
+
+═════════════════════════════════════════════════════════════════════
+
+YAPILACAK KONTROLLER (HATIRLATICİ)
+═════════════════════════════════════════════════════════════════════
+
+✓ Tüm kablo bağlantıları kontrol et (GND, 3.3V, Motor Sürücü)
+✓ Pil/Güç kaynağı kontrol et (MOSFET sürücüsü 12-24V çekebilir)
+✓ Motor sürücü kartının GND'sinin STM32 GND'sine bağlı mı?
+✓ PWM frekansı osiloskopte 16 kHz mı?
+✓ UART bağlantısı ve baud rate doğru mu?
+✓ Acil Stop butonunun GND'ye bağlanması gerekli (aktif düşük)
+
+═════════════════════════════════════════════════════════════════════

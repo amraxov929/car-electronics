@@ -1,0 +1,303 @@
+╔════════════════════════════════════════════════════════════════════╗
+║     STM32F103 Motor Sürücü Yazılımı - İŞ PLANI (PROJECT PLAN)    ║
+╚════════════════════════════════════════════════════════════════════╝
+
+PROJE ADI: Araç Motor Kontrol Sistemi (Motor Driver for AKS)
+TARİH: [Proje Başlama Tarihi]
+HEDEF: STM32F103C8T6A kullanarak BLDC/DC motor kontrolü
+
+═════════════════════════════════════════════════════════════════════
+FAZA 1: HAZIRLIK VE TASARIM (1-2 Hafta)
+═════════════════════════════════════════════════════════════════════
+
+☐ 1.1 Donanım Bileşenleri Belirleme
+    Sorumlu: Elektrik Mühendisi
+    ├─ Motor tipi tanısı (BLDC / DC)
+    ├─ Motor sürücü kartını seç (L298N / BTS7960)
+    ├─ Güç kaynağı (Batarya V, A)
+    ├─ Sensor gereksinimi (Akım / Sıcaklık)
+    └─ Zaman: 2-3 gün
+    
+☐ 1.2 STM32CubeMX Konfigürasyon
+    Sorumlu: Yazılım Mühendisi
+    ├─ Yeni proje oluştur (STM32F103C8T6A)
+    ├─ Clock 72MHz'e ayarla
+    ├─ TIM1 PWM 16kHz yapılandır
+    ├─ USART1 115200 bps ayarla
+    ├─ GPIO pinleri ata (PA0-PA3, PA8-PA10)
+    ├─ Code generate et
+    └─ Zaman: 1-2 gün
+
+☐ 1.3 Haberleşme Protokolü Tasarımı
+    Sorumlu: Sistem Mühendisi
+    ├─ Komut formatı belirle
+    ├─ Veri paketi yapısı
+    ├─ Error handling stratejisi
+    └─ Zaman: 1 gün
+
+☐ 1.4 Donanım Şeması Kontrol
+    Sorumlu: Elektrik + Yazılım Mühendisi
+    ├─ H-Bridge bağlantısı doğru mu?
+    ├─ GND bağlantıları tamamlandı mı?
+    ├─ PWM / Direction pinleri doğru mu?
+    ├─ Güvenlik (Acil Stop) nasıl uygulanacak?
+    └─ Zaman: 1 gün
+
+═════════════════════════════════════════════════════════════════════
+FAZA 2: YAZILIM GELİŞTİRME (2-3 Hafta)
+═════════════════════════════════════════════════════════════════════
+
+☐ 2.1 Motor Sürücü Modülü (motor_driver.c/h)
+    Sorumlu: Yazılım Mühendisi (Kıdemli)
+    
+    ├─ Motor_Init() - Başlatma fonksiyonu
+    │  └─ TIM1 PWM başlatma
+    │  Zaman: 1 gün
+    │
+    ├─ Motor_SetSpeed() - PWM kontrolü
+    │  ├─ Hız limitlemesi (0-1000)
+    │  └─ Duty cycle hesaplaması
+    │  Zaman: 1 gün
+    │
+    ├─ Motor_SetDirection() - Yön kontrolü
+    │  ├─ FORWARD (IN1=1, IN2=0)
+    │  ├─ REVERSE (IN1=0, IN2=1)
+    │  └─ BRAKE (IN1=1, IN2=1)
+    │  Zaman: 0.5 gün
+    │
+    ├─ Motor_EmergencyStop() - Acil Stop
+    │  ├─ Ani durma
+    │  ├─ Hata bayrağı
+    │  └─ LED göstergesi
+    │  Zaman: 0.5 gün
+    │
+    └─ Motor_Watchdog_Check() - Sinyal kaybı koruması
+       ├─ 500ms timeout
+       └─ Otomatik acil stop
+       Zaman: 1 gün
+
+☐ 2.2 Haberleşme Modülü (communication.c/h)
+    Sorumlu: Yazılım Mühendisi
+    
+    ├─ COMM_Init() - UART başlatması
+    │  └─ Interrupt konfigürasyonu
+    │  Zaman: 0.5 gün
+    │
+    ├─ HAL_UART_RxCpltCallback() - Veri alma
+    │  ├─ Buffer yönetimi
+    │  └─ Paket tanıma
+    │  Zaman: 1 gün
+    │
+    ├─ COMM_ParseData() - Komut ayrıştırması
+    │  ├─ $SPEED,XXX* parsing
+    │  ├─ $DIR,FWD/REV/BRK* parsing
+    │  └─ $STATUS*, $ESTOP* parsing
+    │  Zaman: 1.5 gün
+    │
+    ├─ COMM_HandleCommand() - Komut işleme
+    │  └─ Motor_SetSpeed() çağırma
+    │  Zaman: 0.5 gün
+    │
+    └─ COMM_SendStatus() - Durum gönderme
+       └─ Yanıt formatlaması
+       Zaman: 0.5 gün
+
+☐ 2.3 Main Loop ve Entegrasyon
+    Sorumlu: Yazılım Mühendisi (Kıdemli)
+    
+    ├─ STM32CubeMX main.c'ye ekle
+    │  ├─ Motor_Init() & COMM_Init() çağırması
+    │  └─ Sıradaki bağlantılar
+    │  Zaman: 1 gün
+    │
+    ├─ Main loop yazma
+    │  ├─ COMM_Process() (Watchdog)
+    │  ├─ Motor_CheckEmergencyButton()
+    │  └─ LED gösterimi
+    │  Zaman: 1 gün
+    │
+    └─ Optimizasyon ve cleaning
+       └─ Gereksiz kod temizliği
+       Zaman: 0.5 gün
+
+☐ 2.4 Hata Yönetimi ve Logging (İsteğe bağlı)
+    Sorumlu: Yazılım Mühendisi
+    
+    ├─ Error codes tanımı
+    ├─ UART üzerinde error log gönderimi
+    └─ Debug mesajları
+    Zaman: 1-2 gün
+
+═════════════════════════════════════════════════════════════════════
+FAZA 3: TEST VE DOĞRULAMA (1-2 Hafta)
+═════════════════════════════════════════════════════════════════════
+
+☐ 3.1 Birim Testleri (Unit Tests)
+    Sorumlu: Yazılım Test Mühendisi
+    
+    ├─ TEST 1: PWM Frekans Doğrulaması (16 kHz)
+    │  Aletler: Osiloskop, Lojik Analizörü
+    │  Zaman: 1 gün
+    │
+    ├─ TEST 2: Motor Yön Kontrolü
+    │  ├─ Forward kontrol
+    │  ├─ Reverse kontrol
+    │  └─ Brake kontrol
+    │  Aletler: Multimetre, Osiloskop
+    │  Zaman: 1 gün
+    │
+    ├─ TEST 3: Hız Değişimi
+    │  └─ PWM duty cycle yumuşak mı?
+    │  Aletler: Osiloskop
+    │  Zaman: 1 gün
+    │
+    └─ TEST 4-9: Diğer testler
+       (TEST_PLAN.txt dosyasında bulunmaktadır)
+       Zaman: 3 gün
+
+☐ 3.2 Sistem Entegrasyon Testleri
+    Sorumlu: Sistem Test Mühendisi
+    
+    ├─ Motor + Sürücü + STM32 entegrasyonu
+    ├─ AKS ile haberleşme testi
+    ├─ Uzun süre çalışma (Stress Test)
+    └─ Isı ve soğutma kontrol
+    Zaman: 2-3 gün
+
+☐ 3.3 Güvenlik Testleri
+    Sorumlu: Güvenlik Mühendisi
+    
+    ├─ Acil Stop mekanizması
+    ├─ Sinyal Kaybı (Watchdog) testi
+    ├─ Hata Durumunda Davranış
+    └─ EMI/RFI Toleransi (İsteğe bağlı)
+    Zaman: 2 gün
+
+☐ 3.4 Dokümantasyon Tamamlaması
+    Sorumlu: Teknik Yazar / Mühendis
+    
+    ├─ API Dokümantasyonu
+    ├─ Kullanıcı Rehberi
+    ├─ Hata Giderme Rehberi
+    └─ Test Raporları
+    Zaman: 2 gün
+
+═════════════════════════════════════════════════════════════════════
+FAZA 4: AYARLAMALAR VE SONLANDIRMA (1 Hafta)
+═════════════════════════════════════════════════════════════════════
+
+☐ 4.1 Hata Düzeltmeleri
+    Sorumlu: Yazılım Mühendisi
+    └─ Test sırasında bulunan sorunları çözme
+    Zaman: 2-3 gün
+
+☐ 4.2 Performans Optimizasyonu
+    Sorumlu: Yazılım Mühendisi (Kıdemli)
+    
+    ├─ RAM kullanımı en aza indir
+    ├─ Flash kullanımı optimize et
+    ├─ CPU yükünü azalt
+    └─ PWM hassasiyetini iyileştir
+    Zaman: 1-2 gün
+
+☐ 4.3 Kod İncelemesi (Code Review)
+    Sorumlu: Teknik Lider
+    
+    ├─ Kodun okunabilirliği
+    ├─ Hata yönetimi
+    ├─ Security (Güvenlik)
+    └─ Standards uygunluğu
+    Zaman: 1-2 gün
+
+☐ 4.4 Deployment ve Sürüm Yayını
+    Sorumlu: Yazılım Mimarı
+    
+    ├─ Sürüm numaralandırması
+    ├─ Release notes yazma
+    ├─ Git/SVN'ye commit
+    └─ Dokümantasyon yayını
+    Zaman: 1 gün
+
+═════════════════════════════════════════════════════════════════════
+KAYNAKLAR VE ROLLER
+═════════════════════════════════════════════════════════════════════
+
+Ekip:
+├─ Teknik Lider (1 kişi)
+│  └─ Proje yönetimi, kararlar
+├─ Yazılım Mimarı (1 kişi)
+│  └─ Tasarım, kod organizasyonu
+├─ Yazılım Mühendisi (Kıdemli) (1 kişi)
+│  └─ Core sistem geliştirmesi
+├─ Yazılım Mühendisi (Junior) (1 kişi)
+│  └─ Komponentler, destek
+├─ Elektrik Mühendisi (1 kişi)
+│  └─ Donanım validasyonu
+├─ Test Mühendisi (1 kişi)
+│  └─ Test planı ve raporlama
+└─ Teknik Yazar (0.5 kişi)
+   └─ Dokümantasyon
+
+Araçlar:
+├─ STM32CubeIDE (Yazılım geliştirme)
+├─ STM32 Programmer (Programlama)
+├─ Osiloskop (PWM doğrulama)
+├─ Multimetre (Voltaj ölçme)
+├─ Lojik Analizörü (Sinyal analizi - İsteğe bağlı)
+├─ Git/SVN (Versiyon kontrolü)
+└─ UART Terminal (Putty/TeraTerm)
+
+═════════════════════════════════════════════════════════════════════
+ZAMAN ÇİZELGESİ ÖZET
+═════════════════════════════════════════════════════════════════════
+
+HAFTA 1-2  (Faza 1 - Hazırlık)
+  └─ Donanım tasarımı, STM32CubeMX konfigürasyonu
+
+HAFTA 3-5  (Faza 2 - Yazılım Geliştirmesi)
+  └─ Motor sürücü ve haberleşme modülleri kodlama
+
+HAFTA 6-7  (Faza 3 - Test)
+  └─ Birim testler, sistem entegrasyonu, güvenlik
+
+HAFTA 8    (Faza 4 - Sonlandırma)
+  └─ Hata düzeltmeleri, optimizasyon, sürüm yayını
+
+TOPLAM: 8 hafta (~2 ay)
+
+═════════════════════════════════════════════════════════════════════
+KRİTİK BAŞARISI FAKTÖRLERİ
+═════════════════════════════════════════════════════════════════════
+
+✓ Donanım bileşenleri zamanında hazır olması
+✓ STM32CubeMX konfigürasyonunun doğru yapılması
+✓ UART haberleşmesinin stabil çalışması
+✓ PWM frekansının 16 kHz'de sabit tutulması
+✓ Watchdog mekanizmasının güvenilir olması
+✓ Test planının kapsamlı olması
+✓ Dokümantasyonun eksiksiz olması
+
+═════════════════════════════════════════════════════════════════════
+RİSK FAKTÖRÜ
+═════════════════════════════════════════════════════════════════════
+
+RISK                    │ OLASLIK │ ETKİ  │ İNDİRGEME
+────────────────────────┼─────────┼───────┼──────────────
+Motor sürücü kart arızı │ Orta    │ Yüksek│ Yedek temin et
+UART iletişim sorunları │ Düşük   │ Yüksek│ ESD koruması ekle
+Isı yönetimi sorunları  │ Orta    │ Orta  │ Soğutucu kullan
+PWM jitter              │ Düşük   │ Orta  │ Timer kalibrasyonu
+Yazılım tasarım hatası  │ Orta    │ Yüksek│ Code review yap
+Zaman aşımı             │ Düşük   │ Orta  │ Buffer ekle
+────────────────────────┴─────────┴───────┴──────────────
+
+═════════════════════════════════════════════════════════════════════
+İLETİŞİM PLANI
+═════════════════════════════════════════════════════════════════════
+
+Günlük Toplantı: Sabah 09:00 (15 dakika standup)
+Haftalık Gözden Geçirme: Pazartesi 14:00 (1 saat)
+Teknik Tartışma: Pazartesi/Perşembe 10:00 (30 dakika)
+Durum Raporu: Cuma 16:00 (Email)
+
+═════════════════════════════════════════════════════════════════════
